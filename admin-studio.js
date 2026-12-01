@@ -3,7 +3,7 @@
 // Token is hidden inside this script file and never shown in the admin UI.
 // =====================================================================
 
-const HIDDEN_VERCEL_TOKEN = "vcp_6brsBNRVuB4vmaY7edbaEFXyAb8ikEOwtbpMQx8YyM3XX1Gasj2eWPDp";
+const HIDDEN_VERCEL_TOKEN = "vcp_7aaa4Edjhhgk7rfNYWsGic7fKfCShbYpuyw5jcHZjXv6p4DpFR2OZiRe";
 const STORAGE_KEY = 'vice_condo_admin_config_v3';
 const VERCEL_CREDS_KEY = 'vice_condo_vercel_project_v2';
 
