@@ -1,11 +1,11 @@
 // =====================================================================
 // VICE CONDO - ADMIN STUDIO LOGIC & VERCEL AUTO-DEPLOYER (ENGLISH ONLY)
-// Token is hidden inside this script file and never shown in the admin UI.
+// Token is stored locally in browser storage and never hardcoded in source files.
 // =====================================================================
 
-const HIDDEN_VERCEL_TOKEN = "vcp_7aaa4Edjhhgk7rfNYWsGic7fKfCShbYpuyw5jcHZjXv6p4DpFR2OZiRe";
-const STORAGE_KEY = 'vice_condo_admin_config_v3';
-const VERCEL_CREDS_KEY = 'vice_condo_vercel_project_v2';
+const STORAGE_KEY = "vice_condo_admin_config_v3";
+const VERCEL_CREDS_KEY = "vice_condo_vercel_project_v2";
+const VERCEL_TOKEN_KEY = "vice_condo_vercel_token_v1";
 
 const DEFAULT_WEB_SHARE = {
     title: "VICE CONDO - ROBLOX (18+ MATURE EDITION)",
@@ -45,46 +45,57 @@ const state = {
     webShare: { ...DEFAULT_WEB_SHARE },
     maps: JSON.parse(JSON.stringify(DEFAULT_MAPS)),
     vercel: {
+        token: "",
         projectName: "vice-condo-roblox",
         lastDeployedUrl: "",
         existingProjects: []
     }
 };
 
+// Safely renders Lucide icons whenever DOM content is updated
 function safeCreateIcons() {
-    if (typeof window.lucide !== 'undefined' && typeof window.lucide.createIcons === 'function') {
-        window.lucide.createIcons();
+    try {
+        if (typeof window.lucide !== "undefined" && typeof window.lucide.createIcons === "function") {
+            window.lucide.createIcons();
+        }
+    } catch (err) {
+        console.warn("Icon rendering warning:", err);
     }
 }
 
+// Displays a temporary notification toast at the bottom-right of the screen
 function showToast(message) {
-    const toast = document.getElementById('toastNotification');
-    const toastText = document.getElementById('toastText');
+    const toast = document.getElementById("toastNotification");
+    const toastText = document.getElementById("toastText");
     if (!toast || !toastText) return;
     toastText.textContent = message;
-    toast.classList.remove('translate-y-24', 'opacity-0');
-    setTimeout(() => {
-        toast.classList.add('translate-y-24', 'opacity-0');
+    toast.classList.remove("translate-y-24", "opacity-0");
+    clearTimeout(window.__viceToastTimer);
+    window.__viceToastTimer = setTimeout(() => {
+        toast.classList.add("translate-y-24", "opacity-0");
     }, 3200);
 }
 
+// Escapes HTML special characters to prevent XSS and broken markup
 function escapeHtml(str) {
-    return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+    return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
 }
 
+// Normalizes user input into a valid lowercase URL-safe Vercel project slug
 function sanitizeProjectSlug(name) {
-    return String(name || 'vice-condo-roblox')
+    return String(name || "vice-condo-roblox")
         .toLowerCase()
         .trim()
-        .replace(/[^a-z0-9-]/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-|-$/g, '') || 'vice-condo-roblox';
+        .replace(/[^a-z0-9-]/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "") || "vice-condo-roblox";
 }
 
+// Loads saved configuration and Vercel project metadata from localStorage
 function loadSavedState() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -94,10 +105,13 @@ function loadSavedState() {
                 state.webShare = {
                     ...DEFAULT_WEB_SHARE,
                     ...parsed.webShare,
-                    shareImage: typeof parsed.webShare.shareImage === 'string' ? parsed.webShare.shareImage : ""
+                    shareImage: typeof parsed.webShare.shareImage === "string" ? parsed.webShare.shareImage : "",
+                    videoUrl: typeof parsed.webShare.videoUrl === "string" ? parsed.webShare.videoUrl : ""
                 };
             }
-            if (Array.isArray(parsed.maps)) state.maps = parsed.maps;
+            if (Array.isArray(parsed.maps)) {
+                state.maps = parsed.maps;
+            }
         }
         const rawVercel = localStorage.getItem(VERCEL_CREDS_KEY);
         if (rawVercel) {
@@ -105,11 +119,16 @@ function loadSavedState() {
             if (parsedVercel.projectName) state.vercel.projectName = parsedVercel.projectName;
             if (parsedVercel.lastDeployedUrl) state.vercel.lastDeployedUrl = parsedVercel.lastDeployedUrl;
         }
+        const savedToken = localStorage.getItem(VERCEL_TOKEN_KEY);
+        if (savedToken) {
+            state.vercel.token = savedToken;
+        }
     } catch (err) {
-        console.warn('Failed to load saved configuration:', err);
+        console.warn("Failed to load saved configuration:", err);
     }
 }
 
+// Persists current state to localStorage and updates project name availability banner
 function persistState() {
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -120,74 +139,88 @@ function persistState() {
             projectName: state.vercel.projectName,
             lastDeployedUrl: state.vercel.lastDeployedUrl
         }));
+        if (state.vercel.token) {
+            localStorage.setItem(VERCEL_TOKEN_KEY, state.vercel.token);
+        } else {
+            localStorage.removeItem(VERCEL_TOKEN_KEY);
+        }
     } catch (err) {
-        console.warn('Failed to persist configuration:', err);
+        console.warn("Failed to persist configuration:", err);
     }
     checkVercelProjectNameStatus();
 }
 
+// Synchronizes form inputs and conditional link share preview card
 function syncWebShareUI() {
-    const titleEl = document.getElementById('webTitleInput');
-    const descEl = document.getElementById('webDescInput');
-    const photoEl = document.getElementById('webPhotoInput');
-    const videoEl = document.getElementById('webVideoInput');
-    const vercelProjectEl = document.getElementById('vercelProjectInput');
+    const titleEl = document.getElementById("webTitleInput");
+    const descEl = document.getElementById("webDescInput");
+    const photoEl = document.getElementById("webPhotoInput");
+    const videoEl = document.getElementById("webVideoInput");
+    const vercelProjectEl = document.getElementById("vercelProjectInput");
+    const vercelTokenEl = document.getElementById("vercelTokenInput");
 
-    if (titleEl) titleEl.value = state.webShare.title || '';
-    if (descEl) descEl.value = state.webShare.description || '';
-    if (photoEl) photoEl.value = state.webShare.shareImage || '';
-    if (videoEl) videoEl.value = state.webShare.videoUrl || '';
-    if (vercelProjectEl) vercelProjectEl.value = state.vercel.projectName || 'vice-condo-roblox';
+    if (titleEl) titleEl.value = state.webShare.title || "";
+    if (descEl) descEl.value = state.webShare.description || "";
+    if (photoEl) photoEl.value = state.webShare.shareImage || "";
+    if (videoEl) videoEl.value = state.webShare.videoUrl || "";
+    if (vercelProjectEl) vercelProjectEl.value = state.vercel.projectName || "vice-condo-roblox";
+    if (vercelTokenEl) vercelTokenEl.value = state.vercel.token || "";
 
-    const previewCard = document.getElementById('linkPreviewSimulationCard');
-    const previewTitle = document.getElementById('waPreviewTitle');
-    const previewDesc = document.getElementById('waPreviewDesc');
-    const previewImg = document.getElementById('waPreviewImg');
-    const domainLabel = document.getElementById('webShareDomainLabel');
-    const cleanImgUrl = (state.webShare.shareImage || '').trim();
+    const previewCard = document.getElementById("linkPreviewSimulationCard");
+    const previewTitle = document.getElementById("waPreviewTitle");
+    const previewDesc = document.getElementById("waPreviewDesc");
+    const previewImg = document.getElementById("waPreviewImg");
+    const domainLabel = document.getElementById("webShareDomainLabel");
+
+    const cleanImgUrl = (state.webShare.shareImage || "").trim();
     const hasValidUrl = /^https?:\/\/.+/i.test(cleanImgUrl);
 
     if (previewCard) {
         if (hasValidUrl) {
-            previewCard.classList.remove('hidden');
-            previewCard.classList.add('lg:col-span-5');
+            previewCard.classList.remove("hidden");
+            previewCard.classList.add("lg:col-span-5");
         } else {
-            previewCard.classList.add('hidden');
-            previewCard.classList.remove('lg:col-span-5');
+            previewCard.classList.add("hidden");
+            previewCard.classList.remove("lg:col-span-5");
         }
     }
-    if (previewTitle) previewTitle.textContent = state.webShare.title || 'VICE CONDO - ROBLOX';
-    if (previewDesc) previewDesc.textContent = state.webShare.description || '';
+
+    if (previewTitle) previewTitle.textContent = state.webShare.title || "VICE CONDO - ROBLOX";
+    if (previewDesc) previewDesc.textContent = state.webShare.description || "";
+
     if (previewImg) {
         if (hasValidUrl) {
             previewImg.src = cleanImgUrl;
         } else {
-            previewImg.removeAttribute('src');
+            previewImg.removeAttribute("src");
         }
     }
+
     if (domainLabel) {
         domainLabel.textContent = `${sanitizeProjectSlug(state.vercel.projectName)}.vercel.app`;
     }
 
     if (state.vercel.lastDeployedUrl) {
         setVercelStatusUI(
-            'READY',
-            'LATEST VERCEL DEPLOYMENT ACTIVE',
+            "READY",
+            "LATEST VERCEL DEPLOYMENT ACTIVE",
             `Website is live at ${state.vercel.lastDeployedUrl}`,
             state.vercel.lastDeployedUrl
         );
     }
 }
 
+// Updates a field inside state.webShare and refreshes UI/storage
 function updateWebShareField(field, value) {
     state.webShare[field] = value;
     syncWebShareUI();
     persistState();
 }
 
+// Renders all map editor cards inside #mapsEditorContainer
 function renderMapsEditor() {
-    const container = document.getElementById('mapsEditorContainer');
-    const countBadge = document.getElementById('mapCountBadge');
+    const container = document.getElementById("mapsEditorContainer");
+    const countBadge = document.getElementById("mapCountBadge");
     if (countBadge) countBadge.textContent = `${state.maps.length} ACTIVE MAPS`;
     if (!container) return;
 
@@ -208,14 +241,14 @@ function renderMapsEditor() {
             <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-ultra-ash">
                 <div class="flex items-center gap-2.5">
                     <span class="px-2.5 py-1 rounded-md bg-ultra-void text-white font-mono text-[11px] font-bold">#0${idx + 1}</span>
-                    <span class="font-mono text-xs font-bold uppercase text-ultra-void">${escapeHtml(m.title || 'NEW MAP')}</span>
+                    <span class="font-mono text-xs font-bold uppercase text-ultra-void">${escapeHtml(m.title || "NEW MAP")}</span>
                 </div>
                 <div class="flex items-center gap-1.5">
-                    <button type="button" onclick="moveMap(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Move Up"
+                    <button type="button" onclick="moveMap(${idx}, -1)" ${idx === 0 ? "disabled" : ""} title="Move Up"
                         class="p-1.5 rounded-lg border border-ultra-ash bg-ultra-paper hover:bg-ultra-ash disabled:opacity-30 cursor-pointer">
                         <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
                     </button>
-                    <button type="button" onclick="moveMap(${idx}, 1)" ${idx === state.maps.length - 1 ? 'disabled' : ''} title="Move Down"
+                    <button type="button" onclick="moveMap(${idx}, 1)" ${idx === state.maps.length - 1 ? "disabled" : ""} title="Move Down"
                         class="p-1.5 rounded-lg border border-ultra-ash bg-ultra-paper hover:bg-ultra-ash disabled:opacity-30 cursor-pointer">
                         <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
                     </button>
@@ -282,21 +315,25 @@ function renderMapsEditor() {
                 </div>
             </div>
         </div>
-    `).join('');
+    `).join("");
 
     safeCreateIcons();
 }
 
+// Updates a single field of a map entry and syncs thumbnail preview
 function updateMapField(index, field, value) {
     if (!state.maps[index]) return;
     state.maps[index][field] = value;
-    if (field === 'image') {
+    if (field === "image") {
         const thumb = document.getElementById(`mapThumb_${index}`);
-        if (thumb) thumb.src = value || 'https://placehold.co/800x450/E4E4E7/18181B?text=MAP+IMAGE+URL';
+        if (thumb) {
+            thumb.src = value || "https://placehold.co/800x450/E4E4E7/18181B?text=MAP+IMAGE+URL";
+        }
     }
     persistState();
 }
 
+// Appends a new map entry to state.maps
 function addNewMap() {
     const nextNum = state.maps.length + 1;
     const padded = nextNum < 10 ? `0${nextNum}` : `${nextNum}`;
@@ -313,13 +350,15 @@ function addNewMap() {
     showToast(`New map (#${padded}) added!`);
 }
 
+// Removes a map entry by index
 function deleteMap(index) {
     state.maps.splice(index, 1);
     renderMapsEditor();
     persistState();
-    showToast('Map removed from list.');
+    showToast("Map removed from list.");
 }
 
+// Reorders a map entry up or down in the list
 function moveMap(index, direction) {
     const targetIdx = index + direction;
     if (targetIdx < 0 || targetIdx >= state.maps.length) return;
@@ -330,6 +369,7 @@ function moveMap(index, direction) {
     persistState();
 }
 
+// Resets web share settings and maps back to default values
 function resetToDefaultConfig() {
     state.webShare = { ...DEFAULT_WEB_SHARE };
     state.maps = JSON.parse(JSON.stringify(DEFAULT_MAPS));
@@ -337,26 +377,28 @@ function resetToDefaultConfig() {
     syncWebShareUI();
     renderMapsEditor();
     persistState();
-    showToast('Configuration restored to defaults.');
+    showToast("Configuration restored to defaults.");
 }
 
+// Checks whether the current project slug already exists on the user's Vercel account
 function checkVercelProjectNameStatus() {
-    const banner = document.getElementById('vercelNameCheckBanner');
+    const banner = document.getElementById("vercelNameCheckBanner");
     if (!banner) return;
     const currentSlug = sanitizeProjectSlug(state.vercel.projectName);
     const exists = (state.vercel.existingProjects || []).some(p => p.name === currentSlug);
 
     if (exists) {
         banner.className = "px-3 py-2 rounded-lg bg-amber-950/70 border border-amber-600/60 font-mono text-[10px] text-amber-200 flex items-center justify-between gap-2";
-        banner.innerHTML = `<span>⚠️ Name "<strong>${escapeHtml(currentSlug)}</strong>" already exists on Vercel (Deploy will overwrite this site).</span>`;
+        banner.innerHTML = `<span>Name "<strong>${escapeHtml(currentSlug)}</strong>" already exists on Vercel (Deploy will overwrite this site).</span>`;
     } else {
         banner.className = "px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-700/60 font-mono text-[10px] text-emerald-300 flex items-center justify-between gap-2";
-        banner.innerHTML = `<span>✓ Name "<strong>${escapeHtml(currentSlug)}</strong>" is available (Not used in your account).</span>`;
+        banner.innerHTML = `<span>Name "<strong>${escapeHtml(currentSlug)}</strong>" is available (Not used in your account).</span>`;
     }
 }
 
+// Renders existing Vercel projects with SELECT and DELETE actions
 function renderVercelProjectsList() {
-    const container = document.getElementById('vercelProjectsListContainer');
+    const container = document.getElementById("vercelProjectsListContainer");
     if (!container) return;
     const projects = state.vercel.existingProjects || [];
     const currentSlug = sanitizeProjectSlug(state.vercel.projectName);
@@ -371,11 +413,11 @@ function renderVercelProjectsList() {
         const isSelected = proj.name === currentSlug;
         const liveDomain = proj.domain || `${proj.name}.vercel.app`;
         return `
-            <div class="p-2.5 rounded-lg border ${isSelected ? 'border-white bg-ultra-charcoal/90' : 'border-ultra-charcoal bg-black/50'} flex items-center justify-between gap-2">
+            <div class="p-2.5 rounded-lg border ${isSelected ? "border-white bg-ultra-charcoal/90" : "border-ultra-charcoal bg-black/50"} flex items-center justify-between gap-2">
                 <div class="min-w-0">
                     <div class="font-mono text-xs font-bold text-white truncate flex items-center gap-1.5">
                         <span>${escapeHtml(proj.name)}</span>
-                        ${isSelected ? '<span class="text-[9px] px-1.5 py-0.2 rounded bg-white text-ultra-void">ACTIVE</span>' : ''}
+                        ${isSelected ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-white text-ultra-void">ACTIVE</span>' : ""}
                     </div>
                     <a href="https://${escapeHtml(liveDomain)}" target="_blank" rel="noopener noreferrer"
                         class="font-mono text-[10px] text-ultra-silver hover:text-white underline truncate block">
@@ -394,27 +436,31 @@ function renderVercelProjectsList() {
                 </div>
             </div>
         `;
-    }).join('');
+    }).join("");
 
     checkVercelProjectNameStatus();
 }
 
+// Deletes a project directly from Vercel using the REST API
 async function deleteVercelProject(projectName) {
-    const token = (HIDDEN_VERCEL_TOKEN || '').trim();
-    if (!token || !projectName) return;
+    const token = (state.vercel.token || "").trim();
+    if (!token || !projectName) {
+        showToast("Please enter your Vercel token first.");
+        return;
+    }
 
     showToast(`Deleting project "${projectName}" from Vercel...`);
     try {
         const res = await fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(projectName)}`, {
-            method: 'DELETE',
-            headers: { 'Authorization': `Bearer ${token}` }
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${token}` }
         });
         if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
             throw new Error(errData?.error?.message || `Failed to delete (${res.status})`);
         }
         if (sanitizeProjectSlug(state.vercel.projectName) === projectName) {
-            state.vercel.lastDeployedUrl = '';
+            state.vercel.lastDeployedUrl = "";
             persistState();
         }
         showToast(`Project "${projectName}" deleted from Vercel!`);
@@ -424,32 +470,39 @@ async function deleteVercelProject(projectName) {
     }
 }
 
+// Selects an existing Vercel project name into the input field
 function selectVercelProjectName(name) {
     state.vercel.projectName = name;
-    const input = document.getElementById('vercelProjectInput');
+    const input = document.getElementById("vercelProjectInput");
     if (input) input.value = name;
-    const domainLabel = document.getElementById('webShareDomainLabel');
+    const domainLabel = document.getElementById("webShareDomainLabel");
     if (domainLabel) domainLabel.textContent = `${sanitizeProjectSlug(name)}.vercel.app`;
     persistState();
     renderVercelProjectsList();
     showToast(`Selected project "${name}"`);
 }
 
+// Fetches existing Vercel projects from the account
 async function fetchVercelProjectsList(notify = false) {
-    const token = (HIDDEN_VERCEL_TOKEN || '').trim();
-    const container = document.getElementById('vercelProjectsListContainer');
-    if (!token) return;
+    const token = (state.vercel.token || "").trim();
+    const container = document.getElementById("vercelProjectsListContainer");
+    if (!token) {
+        if (container) {
+            container.innerHTML = `<div class="text-center py-5 font-mono text-[11px] text-ultra-silver">Enter your Vercel token to load account projects.</div>`;
+        }
+        return;
+    }
 
     if (container && notify) {
         container.innerHTML = `<div class="text-center py-5 font-mono text-[11px] text-ultra-silver">Refreshing project list from Vercel...</div>`;
     }
 
     try {
-        const res = await fetch('https://api.vercel.com/v9/projects?limit=50', {
-            headers: { 'Authorization': `Bearer ${token}` }
+        const res = await fetch("https://api.vercel.com/v9/projects?limit=50", {
+            headers: { Authorization: `Bearer ${token}` }
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data?.error?.message || 'Failed to load project list');
+        if (!res.ok) throw new Error(data?.error?.message || "Failed to load project list");
 
         state.vercel.existingProjects = (data.projects || []).map(p => ({
             name: p.name,
@@ -464,31 +517,37 @@ async function fetchVercelProjectsList(notify = false) {
     }
 }
 
+// Updates Vercel deployment settings
 function updateVercelSetting(field, value) {
     state.vercel[field] = value;
-    if (field === 'projectName') {
-        const domainLabel = document.getElementById('webShareDomainLabel');
+    if (field === "projectName") {
+        const domainLabel = document.getElementById("webShareDomainLabel");
         if (domainLabel) domainLabel.textContent = `${sanitizeProjectSlug(value)}.vercel.app`;
         renderVercelProjectsList();
     }
     persistState();
+    if (field === "token" && value.trim().length > 10) {
+        fetchVercelProjectsList(false);
+    }
 }
 
+// Builds maps-config.js content from current state
 function buildConfigScriptContent() {
     return `const WEB_SHARE_CONFIG = ${JSON.stringify(state.webShare, null, 4)};\n\nconst ROBLOX_MAPS = ${JSON.stringify(state.maps, null, 4)};\n`;
 }
 
-function buildUpdatedIndexHtmlContent(liveUrl = '') {
-    const safeTitle = escapeHtml(state.webShare.title || 'VICE CONDO - ROBLOX');
-    const safeDesc = escapeHtml(state.webShare.description || '');
-    const safeImg = escapeHtml(state.webShare.shareImage || '');
-    const safeVideo = escapeHtml((state.webShare.videoUrl || '').trim());
-    const ogUrlMeta = liveUrl ? `\n    <meta property="og:url" content="${escapeHtml(liveUrl)}">` : '';
+// Builds complete standalone index.html for deployment/ZIP export
+function buildUpdatedIndexHtmlContent(liveUrl = "") {
+    const safeTitle = escapeHtml(state.webShare.title || "VICE CONDO - ROBLOX");
+    const safeDesc = escapeHtml(state.webShare.description || "");
+    const safeImg = escapeHtml(state.webShare.shareImage || "");
+    const safeVideo = escapeHtml((state.webShare.videoUrl || "").trim());
+    const ogUrlMeta = liveUrl ? `\n    <meta property="og:url" content="${escapeHtml(liveUrl)}">` : "";
     const mapsJson = JSON.stringify(state.maps, null, 4);
     const videoTag = safeVideo
         ? `<video class="w-full h-full object-cover grayscale contrast-125 brightness-95" autoplay loop muted playsinline><source src="${safeVideo}" type="video/mp4"></video>`
         : `<canvas id="liveVisualCanvas" class="w-full h-full block"></canvas>`;
-    const scriptClose = '</' + 'script>';
+    const scriptClose = "</" + "script>";
 
     return `<!DOCTYPE html>
 <html lang="en" class="scroll-smooth">
@@ -508,11 +567,11 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
         tailwind.config = {
             theme: {
                 extend: {
-                    fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['Space Mono', 'monospace'] },
+                    fontFamily: { sans: ["Inter", "sans-serif"], mono: ["Space Mono", "monospace"] },
                     colors: {
                         ultra: {
-                            white: '#FAFAFA', paper: '#F2F2F2', ash: '#E4E4E7',
-                            silver: '#A1A1AA', slate: '#52525B', charcoal: '#27272A', void: '#121214'
+                            white: "#FAFAFA", paper: "#F2F2F2", ash: "#E4E4E7",
+                            silver: "#A1A1AA", slate: "#52525B", charcoal: "#27272A", void: "#121214"
                         }
                     }
                 }
@@ -634,19 +693,19 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
 
     <script src="maps-config.js">${scriptClose}
     <script>
-        const ACTIVE_MAPS = (typeof ROBLOX_MAPS !== 'undefined' && Array.isArray(ROBLOX_MAPS)) ? ROBLOX_MAPS : ${mapsJson};
+        const ACTIVE_MAPS = (typeof ROBLOX_MAPS !== "undefined" && Array.isArray(ROBLOX_MAPS)) ? ROBLOX_MAPS : ${mapsJson};
 
         function showToast(msg) {
-            const t = document.getElementById('toastNotification');
-            const tx = document.getElementById('toastText');
+            const t = document.getElementById("toastNotification");
+            const tx = document.getElementById("toastText");
             if (!t || !tx) return;
             tx.textContent = msg;
-            t.classList.remove('translate-y-24', 'opacity-0');
-            setTimeout(() => t.classList.add('translate-y-24', 'opacity-0'), 3000);
+            t.classList.remove("translate-y-24", "opacity-0");
+            setTimeout(() => t.classList.add("translate-y-24", "opacity-0"), 3000);
         }
 
         function renderMaps() {
-            const grid = document.getElementById('multiMapGrid');
+            const grid = document.getElementById("multiMapGrid");
             grid.innerHTML = ACTIVE_MAPS.map((m, idx) => \`
                 <div class="ultra-card bg-white border border-ultra-ash rounded-2xl overflow-hidden flex flex-col">
                     <div class="relative aspect-video bg-ultra-paper overflow-hidden border-b border-ultra-ash">
@@ -674,31 +733,31 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
                         </div>
                     </div>
                 </div>
-            \`).join('');
+            \`).join("");
             if (window.lucide) window.lucide.createIcons();
         }
 
         setInterval(() => {
-            const el = document.getElementById('liveClock');
-            if (el) el.textContent = new Date().toLocaleTimeString('en-US') + ' UTC';
+            const el = document.getElementById("liveClock");
+            if (el) el.textContent = new Date().toLocaleTimeString("en-US") + " UTC";
         }, 1000);
 
-        const cv = document.getElementById('liveVisualCanvas');
-        const cx = cv ? cv.getContext('2d') : null;
+        const cv = document.getElementById("liveVisualCanvas");
+        const cx = cv ? cv.getContext("2d") : null;
         function drawCity() {
             if (cv && cx) {
                 const r = cv.parentElement.getBoundingClientRect();
                 cv.width = r.width; cv.height = r.height;
                 const g = cx.createLinearGradient(0, 0, 0, cv.height);
-                g.addColorStop(0, '#F4F4F5'); g.addColorStop(0.6, '#E4E4E7'); g.addColorStop(1, '#D4D4D8');
+                g.addColorStop(0, "#F4F4F5"); g.addColorStop(0.6, "#E4E4E7"); g.addColorStop(1, "#D4D4D8");
                 cx.fillStyle = g; cx.fillRect(0, 0, cv.width, cv.height);
                 const hy = cv.height * 0.5;
                 for (let i = 0; i < 16; i++) {
                     const bw = (cv.width / 16) * 0.75;
                     const bh = (Math.sin(i * 1.7) * 0.5 + 0.6) * (cv.height * 0.34);
-                    cx.fillStyle = 'rgba(39, 39, 42, 0.14)';
+                    cx.fillStyle = "rgba(39, 39, 42, 0.14)";
                     cx.fillRect(i * (cv.width / 16), hy - bh, bw, bh);
-                    cx.strokeStyle = 'rgba(24, 24, 27, 0.22)';
+                    cx.strokeStyle = "rgba(24, 24, 27, 0.22)";
                     cx.strokeRect(i * (cv.width / 16), hy - bh, bw, bh);
                 }
             }
@@ -706,8 +765,8 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
         }
         drawCity();
 
-        document.getElementById('fullscreenBtn').addEventListener('click', () => {
-            const st = document.getElementById('videoStage');
+        document.getElementById("fullscreenBtn").addEventListener("click", () => {
+            const st = document.getElementById("videoStage");
             if (!document.fullscreenElement && st) st.requestFullscreen().catch(() => {});
             else document.exitFullscreen().catch(() => {});
         });
@@ -718,49 +777,51 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
 </html>`;
 }
 
-function setVercelStatusUI(statusType, title, message, liveUrl = '') {
-    const box = document.getElementById('vercelDeployStatusBox');
-    const titleEl = document.getElementById('vercelStatusTitle');
-    const badgeEl = document.getElementById('vercelStatusBadge');
-    const msgEl = document.getElementById('vercelStatusMessage');
-    const urlBox = document.getElementById('vercelLiveUrlContainer');
-    const urlInput = document.getElementById('vercelLiveUrlOutput');
-    const visitBtn = document.getElementById('vercelVisitLiveBtn');
+// Updates the Vercel deployment status UI box
+function setVercelStatusUI(statusType, title, message, liveUrl = "") {
+    const box = document.getElementById("vercelDeployStatusBox");
+    const titleEl = document.getElementById("vercelStatusTitle");
+    const badgeEl = document.getElementById("vercelStatusBadge");
+    const msgEl = document.getElementById("vercelStatusMessage");
+    const urlBox = document.getElementById("vercelLiveUrlContainer");
+    const urlInput = document.getElementById("vercelLiveUrlOutput");
+    const visitBtn = document.getElementById("vercelVisitLiveBtn");
 
     if (!box) return;
-    box.classList.remove('hidden');
+    box.classList.remove("hidden");
 
     if (titleEl) {
-        const dotClass = statusType === 'LOADING'
-            ? 'bg-white animate-ping'
-            : (statusType === 'READY' ? 'bg-emerald-400' : 'bg-red-500');
+        const dotClass = statusType === "LOADING"
+            ? "bg-white animate-ping"
+            : (statusType === "READY" ? "bg-emerald-400" : "bg-red-500");
         titleEl.innerHTML = `<span class="w-2 h-2 rounded-full ${dotClass}"></span><span>${escapeHtml(title)}</span>`;
     }
     if (badgeEl) badgeEl.textContent = statusType;
     if (msgEl) msgEl.textContent = message;
 
     if (liveUrl && urlBox && urlInput && visitBtn) {
-        urlBox.classList.remove('hidden');
+        urlBox.classList.remove("hidden");
         urlInput.value = liveUrl;
         visitBtn.href = liveUrl;
     } else if (urlBox) {
-        urlBox.classList.add('hidden');
+        urlBox.classList.add("hidden");
     }
 }
 
+// Deploys index.html, maps-config.js, and vercel.json directly to Vercel
 async function deployDirectToVercel() {
-    const token = (HIDDEN_VERCEL_TOKEN || '').trim();
+    const token = (state.vercel.token || "").trim();
     const projectSlug = sanitizeProjectSlug(state.vercel.projectName);
-    const deployBtn = document.getElementById('deployVercelBtn');
-    const deployBtnLabel = document.getElementById('deployBtnLabel');
+    const deployBtn = document.getElementById("deployVercelBtn");
+    const deployBtnLabel = document.getElementById("deployBtnLabel");
 
-    if (!token || token === 'MASUKKAN_VERCEL_ACCESS_TOKEN_ANDA_DISINI') {
+    if (!token) {
         setVercelStatusUI(
-            'ERROR',
-            'VERCEL TOKEN NOT CONFIGURED',
-            'Please set the HIDDEN_VERCEL_TOKEN constant inside admin-studio.js first.'
+            "ERROR",
+            "VERCEL TOKEN REQUIRED",
+            "Please enter your Vercel Personal Access Token in the Vercel settings field first."
         );
-        showToast('Vercel token is not set in admin-studio.js!');
+        showToast("Vercel token is required before deploying!");
         return;
     }
 
@@ -768,28 +829,28 @@ async function deployDirectToVercel() {
 
     try {
         if (deployBtn) deployBtn.disabled = true;
-        if (deployBtnLabel) deployBtnLabel.textContent = 'UPLOADING TO VERCEL...';
+        if (deployBtnLabel) deployBtnLabel.textContent = "UPLOADING TO VERCEL...";
 
         setVercelStatusUI(
-            'LOADING',
-            'SENDING FILES TO VERCEL CLOUD...',
+            "LOADING",
+            "SENDING FILES TO VERCEL CLOUD...",
             `Preparing index.html & maps-config.js for project "${projectSlug}"...`
         );
 
-        const response = await fetch('https://api.vercel.com/v13/deployments?skipAutoDetectionConfirmation=1', {
-            method: 'POST',
+        const response = await fetch("https://api.vercel.com/v13/deployments?skipAutoDetectionConfirmation=1", {
+            method: "POST",
             headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json"
             },
             body: JSON.stringify({
                 name: projectSlug,
-                target: 'production',
+                target: "production",
                 files: [
-                    { file: 'index.html', data: buildUpdatedIndexHtmlContent(expectedProdUrl) },
-                    { file: 'maps-config.js', data: buildConfigScriptContent() },
+                    { file: "index.html", data: buildUpdatedIndexHtmlContent(expectedProdUrl) },
+                    { file: "maps-config.js", data: buildConfigScriptContent() },
                     {
-                        file: 'vercel.json',
+                        file: "vercel.json",
                         data: JSON.stringify({
                             rewrites: [
                                 { source: "/(.*)", destination: "/index.html" }
@@ -817,24 +878,24 @@ async function deployDirectToVercel() {
             liveProductionUrl = `https://${result.url}`;
         }
 
-        if (result.id && result.readyState !== 'READY') {
+        if (result.id && result.readyState !== "READY") {
             setVercelStatusUI(
-                'LOADING',
-                'VERCEL IS PROCESSING SERVER...',
+                "LOADING",
+                "VERCEL IS PROCESSING SERVER...",
                 `Waiting for build & routing for ${liveProductionUrl}...`
             );
             for (let attempt = 0; attempt < 15; attempt++) {
                 await new Promise(r => setTimeout(r, 1500));
                 const checkRes = await fetch(`https://api.vercel.com/v13/deployments/${result.id}`, {
-                    headers: { 'Authorization': `Bearer ${token}` }
+                    headers: { Authorization: `Bearer ${token}` }
                 });
                 if (checkRes.ok) {
                     const checkData = await checkRes.json();
                     if (Array.isArray(checkData.alias) && checkData.alias.length > 0) {
                         liveProductionUrl = `https://${checkData.alias[0]}`;
                     }
-                    if (checkData.readyState === 'READY') break;
-                    if (checkData.readyState === 'ERROR' || checkData.readyState === 'CANCELED') {
+                    if (checkData.readyState === "READY") break;
+                    if (checkData.readyState === "ERROR" || checkData.readyState === "CANCELED") {
                         throw new Error(`Deployment failed: ${checkData.readyState}`);
                     }
                 }
@@ -846,77 +907,82 @@ async function deployDirectToVercel() {
         fetchVercelProjectsList(false);
 
         setVercelStatusUI(
-            'READY',
-            'VERCEL DEPLOYMENT COMPLETE & LIVE!',
+            "READY",
+            "VERCEL DEPLOYMENT COMPLETE & LIVE!",
             `Website is live at ${liveProductionUrl}`,
             liveProductionUrl
         );
-        showToast('Successfully deployed & live on Vercel!');
+        showToast("Successfully deployed & live on Vercel!");
     } catch (err) {
         setVercelStatusUI(
-            'ERROR',
-            'VERCEL DEPLOYMENT FAILED',
-            err.message || 'An error occurred while contacting the Vercel API.'
+            "ERROR",
+            "VERCEL DEPLOYMENT FAILED",
+            err.message || "An error occurred while contacting the Vercel API."
         );
-        showToast('Failed to deploy to Vercel.');
+        showToast("Failed to deploy to Vercel.");
     } finally {
         if (deployBtn) deployBtn.disabled = false;
-        if (deployBtnLabel) deployBtnLabel.textContent = 'DEPLOY DIRECTLY TO VERCEL NOW';
+        if (deployBtnLabel) deployBtnLabel.textContent = "DEPLOY DIRECTLY TO VERCEL NOW";
     }
 }
 
+// Copies the deployed Vercel URL to clipboard
 function copyDeployedUrl() {
-    const input = document.getElementById('vercelLiveUrlOutput');
+    const input = document.getElementById("vercelLiveUrlOutput");
     if (!input || !input.value) return;
     input.select();
-    document.execCommand('copy');
-    showToast('Vercel link copied!');
+    document.execCommand("copy");
+    showToast("Vercel link copied!");
 }
 
+// Opens the .ZIP export modal
 function openSaveZipModal() {
-    const modal = document.getElementById('zipPromptModal');
+    const modal = document.getElementById("zipPromptModal");
     if (modal) {
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
         safeCreateIcons();
     }
 }
 
+// Closes the .ZIP export modal
 function closeZipModal() {
-    const modal = document.getElementById('zipPromptModal');
+    const modal = document.getElementById("zipPromptModal");
     if (modal) {
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
     }
 }
 
+// Generates and downloads vice-condo-updated.zip using JSZip
 async function downloadUpdatedZipPackage() {
-    if (typeof JSZip === 'undefined') {
-        showToast('ZIP library failed to load.');
+    if (typeof JSZip === "undefined") {
+        showToast("ZIP library failed to load.");
         return;
     }
 
     const slug = sanitizeProjectSlug(state.vercel.projectName);
     const zip = new JSZip();
-    zip.file('index.html', buildUpdatedIndexHtmlContent(`https://${slug}.vercel.app`));
-    zip.file('maps-config.js', buildConfigScriptContent());
-    zip.file('vercel.json', JSON.stringify({
+    zip.file("index.html", buildUpdatedIndexHtmlContent(`https://${slug}.vercel.app`));
+    zip.file("maps-config.js", buildConfigScriptContent());
+    zip.file("vercel.json", JSON.stringify({
         rewrites: [
             { source: "/(.*)", destination: "/index.html" }
         ]
     }, null, 2));
 
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const a = document.createElement('a');
+    const blob = await zip.generateAsync({ type: "blob" });
+    const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = 'vice-condo-updated.zip';
+    a.download = "vice-condo-updated.zip";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     closeZipModal();
-    showToast('Downloaded vice-condo-updated.zip!');
+    showToast("Downloaded vice-condo-updated.zip!");
 }
 
+// Expose handlers on window for inline event attributes
 window.updateWebShareField = updateWebShareField;
 window.updateMapField = updateMapField;
 window.addNewMap = addNewMap;
@@ -933,6 +999,7 @@ window.openSaveZipModal = openSaveZipModal;
 window.closeZipModal = closeZipModal;
 window.downloadUpdatedZipPackage = downloadUpdatedZipPackage;
 
+// Initialize studio state and UI
 loadSavedState();
 syncWebShareUI();
 renderMapsEditor();
