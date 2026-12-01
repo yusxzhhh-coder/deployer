@@ -488,6 +488,7 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
     const videoTag = safeVideo
         ? `<video class="w-full h-full object-cover grayscale contrast-125 brightness-95" autoplay loop muted playsinline><source src="${safeVideo}" type="video/mp4"></video>`
         : `<canvas id="liveVisualCanvas" class="w-full h-full block"></canvas>`;
+    const scriptClose = '</' + 'script>';
 
     return `<!DOCTYPE html>
 <html lang="en" class="scroll-smooth">
@@ -500,9 +501,9 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
     <meta property="og:description" content="${safeDesc}">
     <meta property="og:image" content="${safeImg}">
     <meta property="og:image:secure_url" content="${safeImg}">
-    <script src="https://cdn.tailwindcss.com"><\/script>
+    <script src="https://cdn.tailwindcss.com">${scriptClose}
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"><\/script>
+    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js">${scriptClose}
     <script>
         tailwind.config = {
             theme: {
@@ -517,7 +518,7 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
                 }
             }
         }
-    <\/script>
+    ${scriptClose}
     <style>
         .ultra-card { transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.35s ease, box-shadow 0.35s ease; }
         .ultra-card:hover { transform: translateY(-4px); border-color: #121214; box-shadow: 0 20px 40px -20px rgba(0, 0, 0, 0.12); }
@@ -631,7 +632,7 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
         </div>
     </footer>
 
-    <script src="maps-config.js"><\/script>
+    <script src="maps-config.js">${scriptClose}
     <script>
         const ACTIVE_MAPS = (typeof ROBLOX_MAPS !== 'undefined' && Array.isArray(ROBLOX_MAPS)) ? ROBLOX_MAPS : ${mapsJson};
 
@@ -712,7 +713,7 @@ function buildUpdatedIndexHtmlContent(liveUrl = '') {
         });
 
         renderMaps();
-    <\/script>
+    ${scriptClose}
 </body>
 </html>`;
 }
@@ -783,6 +784,7 @@ async function deployDirectToVercel() {
             },
             body: JSON.stringify({
                 name: projectSlug,
+                target: 'production',
                 files: [
                     { file: 'index.html', data: buildUpdatedIndexHtmlContent(expectedProdUrl) },
                     { file: 'maps-config.js', data: buildConfigScriptContent() },
